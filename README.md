@@ -1,4 +1,4 @@
-# Konbini Print MCP + Agent Skill
+# Konbini Print MCP + Agent Skill by Studio Benjamin
 
 コンビニを選び、正規のサイトで文書を登録し、**番号・期限・公式QR**を受け取るためのツール。非公式で、店舗やプリントサービス各社とは無関係です。
 
@@ -17,12 +17,12 @@
 Node.js 20 以上と、ファイル選択が可能なブラウザ連携を使います。
 
 ```sh
-git clone https://github.com/hayato0259/konbini-print-mcp.git
+git clone https://github.com/studio-benjamin/konbini-print-mcp.git
 cd konbini-print-mcp
 npm ci
 npm test
 codex mcp add konbini-print -- node "$PWD/server.mjs"
-npx skills add hayato0259/konbini-print-mcp --skill konbini-print
+npx skills add studio-benjamin/konbini-print-mcp --skill konbini-print
 ```
 
 または MCP クライアントの stdio 設定で `command: "node"`、`args: ["/絶対パス/server.mjs"]`。Skillのみでも[対応表](konbini-print/providers.md)とブラウザ機能で使用できます。
@@ -32,6 +32,23 @@ npx skills add hayato0259/konbini-print-mcp --skill konbini-print
 > このPDFをファミマでA4白黒印刷できるようにして。番号と公式QRをください。
 
 MCP: `list_convenience_stores` → `plan_print_registration` → **クライアントのブラウザで登録** → `format_print_receipt`（任意）。最後のツールは画面から読んだ値のみを包み、発券のネット検証やQR生成は行いません。番号の利用可否やQRの公式性は提供元画面を根拠にしてください。予約番号・有効なQR・文書は公開リポジトリ、ログ、共有チャンネルに入れません。個人情報を含む文書は、外部登録前に確認してください。
+
+## CLI
+
+```sh
+node cli.mjs stores
+node cli.mjs plan --store ファミマ --paper A4 --color mono --json
+node cli.mjs mcp-config
+node cli.mjs receipt --json < receipt.json
+```
+
+`plan` はURL、提供元、希望の用紙・色を返し、アップロードしません。用紙・色は登録画面に選択肢がある場合だけ設定します。`receipt.json` の例（テスト値）:
+
+```json
+{"chain":"ファミマ","code":"TEST123456","expiresAtJst":null,"readiness":"processing","qrUnavailableReason":"変換中"}
+```
+
+登録画面で取得済みのQRを指定する場合だけ `--qr-file` を付け、`qrUnavailableReason` は省きます。CLIのJSONにはQR画像の本体を含めません。MCPは提供元の画像が渡された場合に、画像を別のレスポンスとして返せます。番号・QRを含む結果は個人の端末内で扱い、リポジトリにコミットしないでください。
 
 ## 既存実装との関係
 

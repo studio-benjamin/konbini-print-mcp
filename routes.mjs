@@ -1,3 +1,4 @@
+import { planSchema } from './schemas.mjs';
 const sharp = {
   provider: 'sharp', service: 'シャープ ネットワークプリント',
   url: 'https://networkprint.ne.jp/Lite/start?lang=jajp',
@@ -40,10 +41,17 @@ export function routeFor(value) {
   if (!m) throw new Error('未対応のチェーンです。list_convenience_stores を確認してください。');
   return out(m);
 }
+export function planRegistration(input) {
+  const parsed=planSchema.safeParse(input);
+  if(!parsed.success)throw new Error('チェーン、用紙または色の指定を確認してください。');
+  const {chain,paperSize,colorMode}=parsed.data;
+  return {route:routeFor(chain),settings:{paperSize:paperSize??null,colorMode:colorMode??null},
+    settingsStatus:'requested_only',next:'client_browser',uploaded:false};
+}
 export function makeReceipt({ chain, code, expiresAtJst, readiness, qr, qrUnavailableReason }) {
   const route=routeFor(chain);
   const value=code.normalize('NFKC').trim().toUpperCase();
-  const valid=route.provider==='sharp'?/^[A-Z0-9]{10}$/:route.provider==='fujifilm'?/^[A-Z0-9]{8}$/:/^[A-Z0-9]{4,16}$/;
+  const valid=route.provider==='sharp'?/^[A-Z0-9]{10}$/:/^[A-Z0-9]{8}$/;
   if (!valid.test(value)) throw new Error('番号の形式が提供元と一致しません。発行画面の番号を確認してください。');
   if (qr && route.officialQr !== 'available') throw new Error('公式の店頭用QRを確認できない経路です。コードのみ返します。');
   if (qr && qrUnavailableReason) throw new Error('QR画像と取得できない理由は同時に指定できません。');

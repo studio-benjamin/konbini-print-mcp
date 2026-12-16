@@ -24,7 +24,7 @@ test('receipt never upgrades readiness, invents QR, or guesses expiration',()=>{
   assert.throws(()=>makeReceipt({...base,qr:{...qr,mimeType:'image/jpeg'}}));
   assert.throws(()=>makeReceipt({...base,code:'1234',qr}));
   assert.throws(()=>makeReceipt({...base,chain:'セコマ',qr}));
-  assert.equal(makeReceipt({...base,chain:'セコマ'}).qrStatus,'not_verified');
+  assert.equal(makeReceipt({...base,chain:'セコマ',code:'TEST1234'}).qrStatus,'not_verified');
 });
 test('real MCP stdio: discovery, route, code and image result',async t=>{
   const client=new Client({name:'stdio-test',version:'0.0.0'});
