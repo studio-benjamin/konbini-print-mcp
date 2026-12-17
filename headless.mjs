@@ -12,7 +12,8 @@ export function extractSharpReceipt(text) {
   const field = src.match(/ユーザー番号[：:\s]*([A-Z0-9]{10})(?![A-Z0-9])/i);
   if (!field) throw new Error('画面にユーザー番号がありません。');
   const expiresAtJst = src.match(/(?:プリント|印刷|有効|保存|利用)?期限[：:\s]*(\d{4}(?:[年./-])\d{1,2}(?:[月./-])\d{1,2}日?(?:[ \t]+\d{1,2}[:時]\d{2}分?)?)/)?.[1] ?? null;
-  return { code:field[1], expiresAtJst };
+  const displayedDeadline = src.match(/(?:^|\n)\s*(\d{4}-\d{2}-\d{2}[ \t]+\d{1,2}時(?:\d{1,2}分)?頃)まで(?=\s|$)/m)?.[1] ?? null;
+  return { code:field[1], expiresAtJst:expiresAtJst??displayedDeadline };
 }
 
 async function readPdf(path, allowedRoot) {
@@ -70,19 +71,51 @@ export async function selectSharpPaper(page, size) {
   return option(page,pattern);
 }
 
-async function qrFromDownload(page) {
-  await named(page,'QRコードを表示').click({timeout:7_000});
-  const downloadPromise=page.waitForEvent('download',{timeout:7_000});
-  downloadPromise.catch(()=>{});
-  await named(page,'QRコードを保存').click({timeout:7_000});
-  const download=await downloadPromise;
+async function checkedDownload(download) {
   const p=await download.path();
-  if (!p || (await stat(p)).size > MAX_QR) throw new Error('QR画像のサイズが不正です。');
-  const fh=await open(p);
-  let image;
-  try { image=await fh.readFile(); } finally {await fh.close();}
-  const mimeType=image[0]===255&&image[1]===216?'image/jpeg':'image/png';
-  return {mimeType,data:image.toString('base64')};
+  if (!p || (await stat(p)).size>MAX_QR) throw new Error('公式画像のダウンロードに失敗しました。');
+  const fh=await open(p);let bytes;
+  try {bytes=await fh.readFile();}finally{await fh.close();}
+  const png=bytes.length>=45 && bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && bytes.subarray(12,16).toString()==='IHDR';
+  const jpg=bytes.length>=16 && bytes[0]===255 && bytes[1]===216 && bytes.at(-2)===255 && bytes.at(-1)===217;
+  // Some browser configurations download an HTML page instead of the image.
+  if (!png && !jpg) throw new Error('提供元から画像以外が返されました。');
+  return {mimeType:png?'image/png':'image/jpeg',data:bytes.toString('base64'),source:'official_download'};
+}
+
+async function officialQr(page) {
+  await named(page,'QRコードを表示').click({timeout:7_000});
+  const picture=page.locator('img[src^="blob:"]').filter({visible:true});
+  const save=page.locator('#registerQrImageButton');
+  try {
+    const vendorButton=await save.count()===1 && !(await save.isDisabled());
+    const vendorLink=await page.getByRole('link',{name:'QRコードを保存',exact:true}).count()===1;
+    if (vendorButton || vendorLink) {
+      const wait=page.waitForEvent('download',{timeout:4_000});wait.catch(()=>{});
+      await named(page,'QRコードを保存').click({timeout:3_000});
+      return await checkedDownload(await wait);
+    }
+  } catch { /* An HTML response or disabled save can still leave the official image visible. */ }
+  await picture.first().waitFor({timeout:6_000});
+  if (await picture.count()!==1) throw new Error('公式QR画像を画面で特定できません。');
+  const geometry=await picture.evaluate(e=>{
+    const r=e.getBoundingClientRect();
+    const clear=[0.2,0.5,0.8].every(x=>[0.2,0.5,0.8].every(y=>
+      document.elementFromPoint(r.x+r.width*x,r.y+r.height*y)===e));
+    return {w:e.naturalWidth,h:e.naturalHeight,clear};
+  });
+  if (!geometry.clear || geometry.w<128 || geometry.w!==geometry.h) throw new Error('公式QRの表示が隠れているか不明瞭です。');
+  const png=await picture.screenshot({type:'png',scale:'device'});
+  if (png.length>MAX_QR) throw new Error('公式QR画像が大きすぎます。');
+  return {mimeType:'image/png',data:png.toString('base64'),source:'official_display'};
+}
+
+export async function waitSharpFileReady(page) {
+  const ready=page.getByText('印刷できます',{exact:true}).filter({visible:true});
+  const failed=page.getByText(/^(?:展開失敗|変換失敗)(?:[：:\s]|$)/).filter({visible:true});
+  await ready.or(failed).first().waitFor({timeout:45_000});
+  if (await failed.count()) throw new Error('シャープがPDFの展開に失敗しました。番号があっても印刷できません。');
+  if (!(await ready.count())) throw new Error('印刷可能な状態を確認できません。');
 }
 
 // Uses public, visible controls only; origin is fixed, never accepted from tool input.
@@ -112,12 +145,13 @@ export async function runSharp(page, url, pdf, settings, onFileSelected, onRegis
   guard();
   onRegister();
   await named(page,'ファイルを登録').click();
-  await page.getByText(/印刷できます/).filter({visible:true}).first().waitFor({timeout:45_000});
+  await waitSharpFileReady(page);
   guard();
   const {code,expiresAtJst}=extractSharpReceipt(await page.locator('body').innerText());
   let qr;
-  try {qr=await qrFromDownload(page);} catch { /* code remains usable */ }
-  return {code,expiresAtJst,qr,paperSize,colorMode};
+  let qrSource=null;
+  try {const found=await officialQr(page); qrSource=found.source; qr={mimeType:found.mimeType,data:found.data};} catch { /* code remains usable */ }
+  return {code,expiresAtJst,qr,qrSource,paperSize,colorMode};
 }
 
 export async function registerHeadless(input,{ allowedRoot, mcp=false }={}) {
@@ -151,9 +185,10 @@ export async function registerHeadless(input,{ allowedRoot, mcp=false }={}) {
     let receipt,qr=data.qr;
     if (qr) {try {receipt=makeReceipt({...receiptInput,qr});} catch {qr=undefined;}}
     receipt??=makeReceipt({...receiptInput,qrUnavailableReason});
-    return {receipt:{...receipt,...(qr?{qrStatus:'official_download'}:{}),paperSize:data.paperSize,
+    return {receipt:{...receipt,...(qr?{qrStatus:data.qrSource}:{}),paperSize:data.paperSize,
       colorMode:data.colorMode,requestedColorMode:plan.settings.colorMode},qr};
   } catch(e) {
+    if (registered && e?.message?.includes('展開に失敗')) throw new Error(e.message+' 自動再送しません。');
     if (selected) throw new Error(registered
       ? '登録操作後、印刷可能な番号を確認できませんでした。登録済みの可能性があるため自動再送しません。'
       : e?.message==='指定用紙を画面で確定できませんでした。'

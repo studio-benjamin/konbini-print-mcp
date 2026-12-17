@@ -11,6 +11,7 @@ const help=`konbini-print stores [--json]
 konbini-print plan --store <チェーン> [--paper A4|B5|B4|A3] [--color mono|color] [--json]
 konbini-print issue --headless --store <チェーン> --file <PDFの絶対パス> --confirm-upload --accept-terms [--paper A4|B5|B4|A3] [--color mono|color] [--qr-out <保存先>] [--json]
 konbini-print receipt [--qr-file <公式のPNG/JPEG>] [--json] < receipt.json
+konbini-print mcp
 konbini-print mcp-config
 
 plan はブラウザ用の手順を返すだけで、アップロードしません。
@@ -51,7 +52,13 @@ async function run([command,...args]) {
       confirmUpload:o['confirm-upload'],acceptTerms:o['accept-terms']});
     let qrFile=null,qrSaveError=null;
     if (qr && o['qr-out']) {
-      try {await writeFile(o['qr-out'],Buffer.from(qr.data,'base64'),{flag:'wx',mode:0o600});qrFile=o['qr-out'];}
+      try {
+        const ext=qr.mimeType==='image/png'?'.png':'.jpg';
+        const requested=o['qr-out'];
+        const suffix=extname(requested).toLowerCase();
+        const target=(suffix===ext || (ext==='.jpg' && suffix==='.jpeg'))?requested:requested.replace(/\.(?:png|jpe?g)$/i,'')+ext;
+        await writeFile(target,Buffer.from(qr.data,'base64'),{flag:'wx',mode:0o600});qrFile=target;
+      }
       catch {qrSaveError='発券済みですがQRを保存できませんでした。再発券せず番号を使ってください。';}
     }
     return output({...receipt,qrMimeType:qr?.mimeType??null,qrFile,qrSaveError},[
@@ -78,6 +85,10 @@ async function run([command,...args]) {
     return output(receipt,[`${receipt.chain}: ${receipt.numberLabel} ${receipt.code}`,
       `印刷状態: ${receipt.readiness}`,`期限: ${receipt.expiresAtJst??'未確認'}`,
       `QR: ${receipt.qrStatus}`].join('\n'),o.json);
+  }
+  if(command==='mcp'){
+    argsFor(args,{});
+    return import('./server.mjs');
   }
   if(command==='mcp-config'){
     argsFor(args,{});

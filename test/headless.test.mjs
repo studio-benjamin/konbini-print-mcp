@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { extractSharpReceipt, registerHeadless, runSharp } from '../headless.mjs';
+import { extractSharpReceipt, registerHeadless, runSharp, waitSharpFileReady } from '../headless.mjs';
 
 test('extract a displayed number and date, never invent either',()=>{
   assert.deepEqual(extractSharpReceipt('ユーザー番号：ＳＢ０００００００１\n有効期限：2027年1月5日 12:45\n印刷できます'),
     {code:'SB00000001',expiresAtJst:'2027年1月5日 12:45'});
   assert.equal(extractSharpReceipt('ユーザー番号\nSB00000001').expiresAtJst,null);
+  assert.equal(extractSharpReceipt('ユーザー番号\nSB00000001\n2026-12-25 09時頃まで').expiresAtJst,'2026-12-25 09時頃');
   assert.throws(()=>extractSharpReceipt('注記 SB00000001'));
 });
 test('refuses unsupported stores, missing consent and missing MCP root before reading any file',async()=>{
@@ -45,6 +46,8 @@ test('headless browser runs the fixture through file chooser, paper, result and 
       {name:'fixture.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n')},
       {paperSize:'A4',colorMode:'mono'},()=>stages.push('select'),()=>stages.push('register'));
     assert.deepEqual(stages,['select','register']);
-    assert.deepEqual(res,{code:'SB00000001',expiresAtJst:'2027/01/05 12:45',qr:{mimeType:'image/png',data:png},paperSize:'A4',colorMode:null});
+    assert.deepEqual(res,{code:'SB00000001',expiresAtJst:'2027/01/05 12:45',qr:{mimeType:'image/png',data:png},qrSource:'official_download',paperSize:'A4',colorMode:null});
+    await page.setContent('<p>ステータスが「印刷できます」になりましたら、店舗で印刷してください。</p><p>展開失敗: fixture.pdf</p>');
+    await assert.rejects(waitSharpFileReady(page),/展開に失敗/);
   } finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });
