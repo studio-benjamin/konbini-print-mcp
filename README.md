@@ -14,10 +14,10 @@
 
 ## まずは送信せずに試す
 
-Node.js 20以上で、GitHubの公開版をインストールせずに試せます。以下は店舗の案内だけで、文書のアップロードは行いません。
+Node.js 20以上で、リポジトリをクローンせず、GitHubの公開版を試せます。以下は店舗の案内だけで、文書のアップロードは行いません。
 
 ```sh
-npx --yes git+https://github.com/studio-benjamin/konbini-print-mcp.git#v0.3.0 plan --store ファミマ --paper A4 --color mono
+npm exec --yes --package=https://codeload.github.com/studio-benjamin/konbini-print-mcp/tar.gz/refs/tags/v0.3.0 -- konbini-print plan --store ファミマ --paper A4 --color mono
 ```
 
 初めて発券するなら、以下のプロンプトで、手元のブラウザで確認しながら進めるのが簡単です。
