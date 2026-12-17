@@ -14,3 +14,10 @@ export const receiptShape={
 };
 export const planSchema=z.object(planShape);
 export const receiptSchema=z.object(receiptShape);
+
+export const headlessShape={
+  ...planShape,
+  file:z.string().min(1).max(4096).describe('Absolute path to the single approved PDF, under the configured upload root'),
+  confirmUpload:z.literal(true).describe('The user approved uploading this exact PDF to this provider'),
+  acceptTerms:z.literal(true).describe('The user accepted the provider terms and privacy policy'),
+};
