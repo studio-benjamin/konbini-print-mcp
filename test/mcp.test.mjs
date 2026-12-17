@@ -31,7 +31,7 @@ test('real MCP stdio: discovery, route, code and image result',async t=>{
   const transport=new StdioClientTransport({command:process.execPath,args:['server.mjs']});
   t.after(async()=>{await client.close();});
   await client.connect(transport);
-  assert.equal((await client.listTools()).tools.length,3);
+  assert.equal((await client.listTools()).tools.length,4);
   const roster=await client.callTool({name:'list_convenience_stores',arguments:{}});
   assert.equal(roster.structuredContent.chains.length,7);
   const plan=await client.callTool({name:'plan_print_registration',arguments:{chain:'ファミマ'}});

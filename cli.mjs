@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { listChains, planRegistration, makeReceipt } from './routes.mjs';
 import { receiptSchema } from './schemas.mjs';
+import { registerHeadless } from './headless.mjs';
 
 const help=`konbini-print stores [--json]
 konbini-print plan --store <チェーン> [--paper A4|B5|B4|A3] [--color mono|color] [--json]
+konbini-print issue --headless --store <チェーン> --file <PDFの絶対パス> --confirm-upload --accept-terms [--paper A4|B5|B4|A3] [--color mono|color] [--qr-out <保存先>] [--json]
 konbini-print receipt [--qr-file <公式のPNG/JPEG>] [--json] < receipt.json
+konbini-print mcp
 konbini-print mcp-config
 
 plan はブラウザ用の手順を返すだけで、アップロードしません。
@@ -41,6 +44,29 @@ async function run([command,...args]) {
       `希望: ${p.settings.paperSize??'用紙指定なし'} / ${p.settings.colorMode??'色指定なし'}`,
       '未登録。ブラウザで指定できる項目だけ設定してください。'].join('\n'),o.json);
   }
+  if(command==='issue'){
+    const o=argsFor(args,{headless:{type:'boolean'},store:{type:'string'},file:{type:'string'},paper:{type:'string'},color:{type:'string'},
+      'confirm-upload':{type:'boolean'},'accept-terms':{type:'boolean'},'qr-out':{type:'string'}});
+    if (!o.headless || !o.store || !o.file) throw new Error('--headless、--store、--file を指定してください。');
+    const {receipt,qr}=await registerHeadless({chain:o.store,file:o.file,paperSize:o.paper,colorMode:o.color,
+      confirmUpload:o['confirm-upload'],acceptTerms:o['accept-terms']});
+    let qrFile=null,qrSaveError=null;
+    if (qr && o['qr-out']) {
+      try {
+        const ext=qr.mimeType==='image/png'?'.png':'.jpg';
+        const requested=o['qr-out'];
+        const suffix=extname(requested).toLowerCase();
+        const target=(suffix===ext || (ext==='.jpg' && suffix==='.jpeg'))?requested:requested.replace(/\.(?:png|jpe?g)$/i,'')+ext;
+        await writeFile(target,Buffer.from(qr.data,'base64'),{flag:'wx',mode:0o600});qrFile=target;
+      }
+      catch {qrSaveError='発券済みですがQRを保存できませんでした。再発券せず番号を使ってください。';}
+    }
+    return output({...receipt,qrMimeType:qr?.mimeType??null,qrFile,qrSaveError},[
+      `${receipt.numberLabel}: ${receipt.code}`,`期限: ${receipt.expiresAtJst??'未確認'}`,
+      `用紙: ${receipt.paperSize} / 色: ${receipt.colorMode??'店頭で確認・選択'}`,
+      qrFile?`公式QR: ${qrFile}（${qr.mimeType}）`:qrSaveError??(qr?'QR保存先の指定なし。店頭では番号も利用できます。':receipt.qrUnavailableReason)
+    ].join('\n'),o.json);
+  }
   if(command==='receipt'){
     const o=argsFor(args,{'qr-file':{type:'string'}});
     const raw=await readReceipt();
@@ -59,6 +85,10 @@ async function run([command,...args]) {
     return output(receipt,[`${receipt.chain}: ${receipt.numberLabel} ${receipt.code}`,
       `印刷状態: ${receipt.readiness}`,`期限: ${receipt.expiresAtJst??'未確認'}`,
       `QR: ${receipt.qrStatus}`].join('\n'),o.json);
+  }
+  if(command==='mcp'){
+    argsFor(args,{});
+    return import('./server.mjs');
   }
   if(command==='mcp-config'){
     argsFor(args,{});
