@@ -49,6 +49,27 @@ async function option(page, pattern) {
   return false;
 }
 
+export async function selectSharpPaper(page, size) {
+  const pattern=new RegExp('^'+size+'(?:[ 　（(]|$)');
+  // Sharp Lite renders its paper picker as a custom combobox, with a hidden
+  // native select. Use the visible option and confirm the displayed value.
+  const group=page.locator('section').filter({has:page.getByText('用紙サイズ',{exact:true})});
+  const combo=group.locator('[role="combobox"][aria-haspopup="listbox"]').filter({visible:true});
+  if (await combo.count() === 1) {
+    const selected=combo.locator('.v-select__selection-text');
+    if (await selected.count() && pattern.test((await selected.innerText()).trim())) return true;
+    await combo.click();
+    const menuId=await combo.getAttribute('aria-controls');
+    if (!menuId || !/^[a-zA-Z0-9_-]+$/.test(menuId)) return false;
+    const target=page.locator('#'+menuId).getByRole('option',{name:pattern}).filter({visible:true});
+    await target.first().waitFor({timeout:4_000});
+    if (await target.count() !== 1) return false;
+    await target.click();
+    return pattern.test((await selected.innerText()).trim());
+  }
+  return option(page,pattern);
+}
+
 async function qrFromDownload(page) {
   await named(page,'QRコードを表示').click({timeout:7_000});
   const downloadPromise=page.waitForEvent('download',{timeout:7_000});
@@ -85,7 +106,7 @@ export async function runSharp(page, url, pdf, settings, onFileSelected, onRegis
   await chooser.setFiles(pdf);
   await named(page,'ファイルを登録').waitFor({timeout:20_000});
   guard();
-  const paperSize=await option(page,new RegExp('^'+settings.paperSize+'(?:[ 　（(]|$)'))?settings.paperSize:null;
+  const paperSize=await selectSharpPaper(page,settings.paperSize)?settings.paperSize:null;
   if (!paperSize) throw new Error('指定用紙を画面で確定できませんでした。');
   const colorMode=settings.colorMode && await option(page,settings.colorMode==='mono'?/^(白黒|モノクロ)$/:/^カラー$/) ? settings.colorMode : null;
   guard();
@@ -135,7 +156,9 @@ export async function registerHeadless(input,{ allowedRoot, mcp=false }={}) {
   } catch(e) {
     if (selected) throw new Error(registered
       ? '登録操作後、印刷可能な番号を確認できませんでした。登録済みの可能性があるため自動再送しません。'
-      : 'PDF選択後に、用紙設定または確認画面を確定できませんでした。自動再送しません。');
+      : e?.message==='指定用紙を画面で確定できませんでした。'
+        ? 'PDF選択後、指定用紙を画面で確定できませんでした。自動再送しません。'
+        : 'PDF選択後、登録ボタンや確認画面を確定できませんでした。自動再送しません。');
     if (e?.name==='TimeoutError') throw new Error('提供元の登録画面を操作できませんでした。認証・検証は迂回しません。');
     throw e;
   } finally {
